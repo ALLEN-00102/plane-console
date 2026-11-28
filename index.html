@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AV-88 飞行模拟器 · 指令控制台</title>
+<style>
+/* ============ 复古座舱面板 ============ */
+:root{
+  --panel:#2b2f26; --panel2:#3a3f33; --bezel:#171913; --line:#5a614e;
+  --green:#9dff6e; --green-dim:#5fae45; --amber:#ffc24b; --red:#ff5347;
+  --cyan:#7be0d6; --text:#c9d6b4; --dark:#0c0e0a;
+  --mono:"Courier New",ui-monospace,Consolas,"DejaVu Sans Mono",monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{
+  background:#14160f; color:var(--text); font-family:var(--mono);
+  font-size:14px; line-height:1.45; overflow-x:hidden;
+  background-image:radial-gradient(circle at 50% -20%,#2c3124 0,#14160f 70%);
+}
+/* CRT 扫描线 + 暗角 */
+body::before{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:90;
+  background:repeating-linear-gradient(0deg,rgba(0,0,0,.18) 0 1px,transparent 1px 3px);
+  mix-blend-mode:multiply;
+}
+body::after{
+  content:""; position:fixed; inset:0; pointer-events:none; z-index:91;
+  box-shadow:inset 0 0 140px rgba(0,0,0,.85);
+}
+.wrap{max-width:1320px;margin:0 auto;padding:10px}
+
+/* 顶部标题条 */
+header{
+  background:linear-gradient(180deg,var(--panel2),var(--panel));
+  border:2px solid var(--line); border-bottom-width:4px;
+  border-radius:6px; padding:10px 14px; display:flex; flex-wrap:wrap;
+  gap:10px; align-items:center; justify-content:space-between;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 4px 10px rgba(0,0,0,.5);
+}
+header h1{font-size:18px;letter-spacing:2px;color:var(--green);text-shadow:0 0 8px rgba(157,255,110,.6)}
+header h1 small{color:var(--amber);font-size:11px;margin-left:10px;letter-spacing:1px}
+.hdr-right{display:flex;gap:14px;flex-wrap:wrap;align-items:center;font-size:12px}
+.hdr-right .kv b{color:var(--cyan)}
+.lamp{display:inline-block;width:11px;height:11px;border:2px solid #000;border-radius:2px;margin-right:5px;background:#333;vertical-align:middle}
+.lamp.on-green{background:var(--green);box-shadow:0 0 8px var(--green)}
+.lamp.on-amber{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.lamp.on-red{background:var(--red);box-shadow:0 0 10px var(--red);animation:blink .5s steps(2) infinite}
+@keyframes blink{50%{opacity:.25}}
+
+/* 三栏布局 */
+.grid{display:grid;grid-template-columns:300px 1fr 300px;gap:10px;margin-top:10px}
+@media(max-width:1080px){.grid{grid-template-columns:1fr}.col-right{order:3}}
+section.box{
+  background:var(--panel); border:2px solid var(--line); border-radius:6px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.06),0 3px 8px rgba(0,0,0,.45);
+}
+.box-title{
+  background:var(--bezel); color:var(--amber); font-size:12px; letter-spacing:2px;
+  padding:6px 10px; border-bottom:2px solid var(--line);
+}
+.box-body{padding:10px}
+
+/* 仪表读数 */
+.gauge{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.g{
+  background:var(--dark); border:1px solid var(--line); border-radius:4px; padding:7px 9px;
+}
+.g .lab{font-size:10px;color:var(--green-dim);letter-spacing:1px}
+.g .val{font-size:19px;color:var(--green);text-shadow:0 0 6px rgba(157,255,110,.5);margin-top:2px;white-space:nowrap}
+.g .val.warn{color:var(--amber)}
+.g .val.crit{color:var(--red);animation:blink .7s steps(2) infinite}
+.g .unit{font-size:10px;color:#889}
+.g.wide{grid-column:1/3}
+.warngroup{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px}
+.chip{font-size:11px;border:1px solid var(--line);padding:4px 8px;border-radius:3px;background:var(--panel2)}
+.chip.red{color:var(--red);border-color:var(--red)}
+.chip.amber{color:var(--amber);border-color:var(--amber)}
+.chip.green{color:var(--green)}
+.chip.off{color:#667}
+
+/* 日志终端 */
+.terminal{
+  background:#070906; border:1px solid #2c3324; border-radius:4px; height:460px;
+  overflow-y:auto; padding:10px; font-size:13px; line-height:1.55;
+}
+.terminal::-webkit-scrollbar{width:10px}
+.terminal::-webkit-scrollbar-thumb{background:#3a422f;border:1px solid #111}
+.line{margin-bottom:3px;word-break:break-word}
+.line .ts{color:#55604a;margin-right:8px}
+.line .tag{display:inline-block;min-width:64px;font-weight:bold;margin-right:8px}
+.t-INFO{color:var(--cyan)} .t-SYS{color:var(--green)} .t-OK{color:var(--green)}
+.t-WARN{color:var(--amber)} .t-ERR{color:var(--red)} .t-CRASH{color:#fff;background:var(--red);padding:0 6px}
+.t-ECHO{color:#889}
+.line.WARN{color:#e8c98a} .line.ERR{color:#ff9a92} .line.CRASH{color:#ffd9d6}
+
+/* 命令输入 */
+.inputbar{display:flex;gap:8px;margin-top:10px}
+.inputbar input{
+  flex:1;background:#070906;border:1px solid var(--line);border-radius:4px;color:var(--green);
+  font-family:var(--mono);font-size:15px;padding:10px 12px;outline:none;
+}
+.inputbar input:focus{border-color:var(--green);box-shadow:0 0 8px rgba(157,255,110,.3)}
+.btn{
+  background:linear-gradient(180deg,var(--panel2),var(--panel));border:2px solid var(--line);
+  color:var(--text);font-family:var(--mono);border-radius:4px;padding:9px 14px;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.1),0 2px 0 #000;
+}
+.btn:active{transform:translateY(2px);box-shadow:none}
+.btn.primary{color:var(--green);border-color:var(--green-dim)}
+.btn.danger{color:var(--red);border-color:#7a322c}
+.hint{font-size:11px;color:#68725a;margin-top:6px}
+.hint kbd{background:#222;border:1px solid #444;border-radius:3px;padding:0 5px}
+
+/* 快捷命令按钮 */
+.cmdgroup{margin-bottom:12px}
+.cmdgroup h4{font-size:11px;color:var(--amber);letter-spacing:1px;margin-bottom:6px;border-bottom:1px dashed var(--line);padding-bottom:3px}
+.cmdbtns{display:flex;flex-wrap:wrap;gap:5px}
+.cmdbtns button{
+  background:var(--panel2);border:1px solid var(--line);color:var(--text);font-family:var(--mono);
+  font-size:11px;padding:5px 8px;border-radius:3px;cursor:pointer;
+}
+.cmdbtns button:hover{border-color:var(--green);color:var(--green)}
+.cmdbtns button.bad{color:var(--red)}
+footer{margin-top:12px;text-align:center;font-size:11px;color:#5a634c}
+.crash-screen{position:fixed;inset:0;background:rgba(80,0,0,.92);z-index:95;display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;text-align:center;padding:20px}
+.crash-screen.show{display:flex}
+.crash-screen h2{color:#fff;font-size:34px;letter-spacing:6px;text-shadow:0 0 18px var(--red)}
+.crash-screen p{color:#ffc9c5;max-width:560px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>AV-88 座舱指令控制台<small>FLIGHT SIMULATOR / CONSOLE v3.7</small></h1>
+  <div class="hdr-right">
+    <span class="kv">航班 <b>CSN-2047</b></span>
+    <span class="kv">机型 <b>B737-800</b></span>
+    <span class="kv">UTC <b id="clock">--:--:--</b></span>
+    <span><span class="lamp" id="lamp-power"></span>电源</span>
+    <span><span class="lamp" id="lamp-ap"></span>自动驾驶</span>
+    <span><span class="lamp" id="lamp-warn"></span>警告</span>
+  </div>
+</header>
+
+<div class="grid">
+
+  <!-- 左：仪表 -->
+  <div class="col-left">
+    <section class="box">
+      <div class="box-title">飞行参数 / FLIGHT DATA</div>
+      <div class="box-body">
+        <div class="gauge">
+          <div class="g wide"><div class="lab">高度 ALTITUDE</div><div class="val" id="g-alt">0</div><span class="unit">ft</span></div>
+          <div class="g"><div class="lab">空速 IAS</div><div class="val" id="g-spd">0</div><span class="unit">kt</span></div>
+          <div class="g"><div class="lab">航向 HDG</div><div class="val" id="g-hdg">000</div><span class="unit">°</span></div>
+          <div class="g"><div class="lab">俯仰 PITCH</div><div class="val" id="g-pitch">0</div><span class="unit">°</span></div>
+          <div class="g"><div class="lab">横滚 ROLL</div><div class="val" id="g-roll">0</div><span class="unit">°</span></div>
+          <div class="g wide"><div class="lab">N1 左 / 右</div><div class="val" id="g-n1">0 / 0</div><span class="unit">%</span></div>
+          <div class="g"><div class="lab">EGT 左</div><div class="val" id="g-egt1">--</div><span class="unit">°C</span></div>
+          <div class="g"><div class="lab">EGT 右</div><div class="val" id="g-egt2">--</div><span class="unit">°C</span></div>
+          <div class="g wide"><div class="lab">剩余燃油 FUEL</div><div class="val" id="g-fuel">0</div><span class="unit">kg</span></div>
+          <div class="g"><div class="lab">液压 A</div><div class="val" id="g-hyda">0</div><span class="unit">psi</span></div>
+          <div class="g"><div class="lab">液压 B</div><div class="val" id="g-hydb">0</div><span class="unit">psi</span></div>
+          <div class="g wide"><div class="lab">座舱高度 CABIN ALT</div><div class="val" id="g-cab">0</div><span class="unit">ft</span></div>
+          <div class="g"><div class="lab">起落架 GEAR</div><div class="val" id="g-gear">UP</div></div>
+          <div class="g"><div class="lab">襟翼 FLAPS</div><div class="val" id="g-flap">0</div></div>
+        </div>
+        <div class="warngroup" id="warngroup"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 中：终端 -->
+  <div class="col-mid">
+    <section class="box">
+      <div class="box-title">系统日志 / SYSTEM CONSOLE</div>
+      <div class="box-body">
+        <div class="terminal" id="term"></div>
+        <div class="inputbar">
+          <input id="cmd" type="text" autocomplete="off" spellcheck="false"
+                 placeholder="输入指令，例如 HELP / ENG1 START / FAULT ENG1 FIRE ...">
+          <button class="btn primary" id="send">执行 ⏎</button>
+          <button class="btn" id="reset">复位</button>
+        </div>
+        <div class="hint">提示：输入 <kbd>HELP</kbd> 查看全部指令；<kbd>FAULT</kbd> 可注入事故灾难；右侧按钮可直接点击执行。音效需首次点击页面后开启（浏览器自动播放限制）。</div>
+      </div>
+    </section>
+  </div>
+
+  <!-- 右：快捷命令 -->
+  <div class="col-right">
+    <section class="box">
+      <div class="box-title">指令面板 / COMMAND PADS</div>
+      <div class="box-body" id="pads"></div>
+    </section>
+  </div>
+
+</div>
+
+<footer>AV-88 SIM · 指令型纯文本飞行模拟器 · 所有故障 / 灾难均为模拟，不对应任何真实航班</footer>
+</div>
+
+<div class="crash-screen" id="crashScreen">
+  <h2>✕ 航空器坠毁</h2>
+  <p id="crashReason">本次飞行已终止。事故记录已写入黑匣子日志。</p>
+  <button class="btn danger" onclick="resetSim()">重新开始模拟</button>
+</div>
+
+<script>
+/* ==================================================================
+   音效引擎：Web Audio 实时合成（引擎 / 警报 / 爆炸 / 金属 / 风噪 / 静电）
+   零外部音频文件，部署后离线可用，音色随工况实时变化。
+   ================================================================== */
+const AU = {
+  ctx:null, master:null, engineNodes:null, alarmNodes:{}, loops:{},
+  init(){
+    if(this.ctx) return;
+    const C = window.AudioContext||window.webkitAudioContext;
+    if(!C){ this.ctx=null; return; }
+    this.ctx = new C();
+    this.master = this.ctx.createGain(); this.master.gain.value=0.6;
+    this.master.connect(this.ctx.destination);
+  },
+  resume(){ if(this.ctx && this.ctx.state==="suspended") this.ctx.resume(); },
+  now(){ return this.ctx?this.ctx.currentTime:0; },
+  // 白噪声缓冲
+  noiseBuf(dur=1){
+    const len=this.ctx.sampleRate*dur, buf=this.ctx.createBuffer(1,len,this.ctx.sampleRate);
+    const d=buf.getChannelData(0); for(let i=0;i<len;i++) d[i]=Math.random()*2-1; return buf;
+  },
+  click(){
+    if(!this.ctx) return; this.resume();
+    const t=this.now(), o=this.ctx.createOscillator(), g=this.ctx.createGain();
+    o.type="square"; o.frequency.value=1400; g.gain.setValueAtTime(.12,t);
+    g.gain.exponentialRampToValueAtTime(.001,t+.05); o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t+.06);
+  },
+  beep(freq=880,dur=.12,type="square",vol=.15){
+    if(!this.ctx) return; this.resume();
+    const t=this.now(), o=this.ctx.createOscillator(), g=this.ctx.createGain();
+    o.type=type; o.frequency.value=freq; g.gain.setValueAtTime(vol,t);
+    g.gain.exponentialRampToValueAtTime(.001,t+dur); o.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t+dur+.02);
+  },
+  chime(){ this.beep(660,.09,"sine",.12); setTimeout(()=>this.beep(990,.14,"sine",.12),110); },
+  // 持续引擎轰鸣：双振荡 + 噪声，频率/音量随 N1
+  startEngine(){
+    if(!this.ctx||this.engineNodes) return; this.resume();
+    const o1=this.ctx.createOscillator(), o2=this.ctx.createOscillator(),
+          n=this.ctx.createBufferSource(), nf=this.ctx.createBiquadFilter(),
+          g=this.ctx.createGain(), ng=this.ctx.createGain();
+    o1.type="sawtooth"; o2.type="sawtooth"; n.buffer=this.noiseBuf(2); n.loop=true;
+    nf.type="lowpass"; nf.frequency.value=400;
+    g.gain.value=0; ng.gain.value=0;
+    o1.connect(g); o2.connect(g); n.connect(nf); nf.connect(ng);
+    g.connect(this.master); ng.connect(this.master);
+    o1.start(); o2.start(); n.start();
+    this.engineNodes={o1,o2,nf,g,ng};
+  },
+  setEngine(n1L,n1R,running){
+    if(!this.engineNodes) return;
+    const n1=(n1L+n1R)/2, t=this.now();
+    const base=55+n1*1.1;
+    this.engineNodes.o1.frequency.setTargetAtTime(base,t,.1);
+    this.engineNodes.o2.frequency.setTargetAtTime(base*1.49,t,.1);
+    this.engineNodes.nf.frequency.setTargetAtTime(200+n1*6,t,.1);
+    this.engineNodes.g.gain.setTargetAtTime(running?0.05+n1/100*0.12:0,t,.2);
+    this.engineNodes.ng.gain.setTargetAtTime(running?0.03+n1/100*0.08:0,t,.2);
+  },
+  stopEngine(){
+    if(!this.engineNodes) return; const e=this.engineNodes;
+    try{e.o1.stop();e.o2.stop();e.n.stop();}catch(_){} this.engineNodes=null;
+  },
+  // 循环警报：fire 双音 / stall 断续 / master 高高度
+  startAlarm(name, kind){
+    if(!this.ctx||this.alarmNodes[name]) return; this.resume();
+    const g=this.ctx.createGain(); g.gain.value=.14; g.connect(this.master);
+    const osc=this.ctx.createOscillator(); let stop=false;
+    osc.type="square";
+    const alt={fire:[880,622],stall:[1200,0],master:[520,780]}[kind]||[880,622];
+    const iv=kind==="stall"?260:380;
+    osc.connect(g); osc.start();
+    const id=setInterval(()=>{
+      if(stop) return; const t=this.now();
+      osc.frequency.setValueAtTime(alt[0],t);
+      if(alt[1]) osc.frequency.setValueAtTime(alt[1],t+iv/1000/2);
+    },iv);
+    this.alarmNodes[name]={osc,g,id};
+  },
+  stopAlarm(name){
+    const a=this.alarmNodes[name]; if(!a) return;
+    clearInterval(a.id); try{a.osc.stop();}catch(_){} a.g.disconnect(); delete this.alarmNodes[name];
+  },
+  stopAllAlarms(){ Object.keys(this.alarmNodes).forEach(n=>this.stopAlarm(n)); },
+  // 一次性事件音效
+  explosion(big=true){
+    if(!this.ctx) return; this.resume(); const t=this.now();
+    const n=this.ctx.createBufferSource(); n.buffer=this.noiseBuf(big?2.2:1);
+    const f=this.ctx.createBiquadFilter(); f.type="lowpass";
+    f.frequency.setValueAtTime(3000,t); f.frequency.exponentialRampToValueAtTime(80,t+1.6);
+    const g=this.ctx.createGain(); g.gain.setValueAtTime(.7,t);
+    g.gain.exponentialRampToValueAtTime(.001,t+(big?2:1));
+    n.connect(f); f.connect(g); g.connect(this.master); n.start(t); n.stop(t+2.1);
+    const o=this.ctx.createOscillator(), og=this.ctx.createGain();
+    o.type="sine"; o.frequency.setValueAtTime(70,t); o.frequency.exponentialRampToValueAtTime(28,t+1.2);
+    og.gain.setValueAtTime(.6,t); og.gain.exponentialRampToValueAtTime(.001,t+1.3);
+    o.connect(og); og.connect(this.master); o.start(t); o.stop(t+1.4);
+  },
+  metal(){
+    if(!this.ctx) return; this.resume(); const t=this.now();
+    const n=this.ctx.createBufferSource(); n.buffer=this.noiseBuf(.8);
+    const f=this.ctx.createBiquadFilter(); f.type="bandpass"; f.Q.value=6;
+    f.frequency.setValueAtTime(2500,t); f.frequency.exponentialRampToValueAtTime(300,t+.7);
+    const g=this.ctx.createGain(); g.gain.setValueAtTime(.3,t);
+    g.gain.exponentialRampToValueAtTime(.001,t+.8);
+    n.connect(f);f.connect(g);g.connect(this.master); n.start(t); n.stop(t+.8);
+  },
+  hissStop(){ // 持续嘶嘶（液压爆裂 / 失压），返回停止函数
+    if(!this.ctx) return ()=>{}; this.resume(); const t=this.now();
+    const n=this.ctx.createBufferSource(); n.buffer=this.noiseBuf(3); n.loop=true;
+    const f=this.ctx.createBiquadFilter(); f.type="highpass"; f.frequency.value=1500;
+    const g=this.ctx.createGain(); g.gain.setValueAtTime(.18,t);
+    n.connect(f);f.connect(g);g.connect(this.master); n.start(t);
+    return ()=>{try{n.stop();}catch(_){} g.disconnect();};
+  },
+  static(){
+    if(!this.ctx) return; this.resume(); const t=this.now();
+    const n=this.ctx.createBufferSource(); n.buffer=this.noiseBuf(.25);
+    const f=this.ctx.createBiquadFilter(); f.type="highpass"; f.frequency.value=2000;
+    const g=this.ctx.createGain(); g.gain.setValueAtTime(.12,t);
+    g.gain.exponentialRampToValueAtTime(.001,t+.25);
+    n.connect(f);f.connect(g);g.connect(this.master); n.start(t);
+  },
+  windOn(){
+    if(!this.ctx||this.loops.wind) return; this.resume();
+    const n=this.ctx.createBufferSource(); n.buffer=this.noiseBuf(3); n.loop=true;
+    const f=this.ctx.createBiquadFilter(); f.type="lowpass"; f.frequency.value=900;
+    const g=this.ctx.createGain(); g.gain.value=0; g.gain.setTargetAtTime(.22,this.now(),.5);
+    n.connect(f);f.connect(g);g.connect(this.master); n.start();
+    this.loops.wind={n,g};
+  },
+  windOff(){ const w=this.loops.wind; if(!w) return;
+    w.g.gain.setTargetAtTime(0,this.now(),.3); setTimeout(()=>{try{w.n.stop();}catch(_){}},800);
+    delete this.loops.wind; },
+  impact(){
+    if(!this.ctx) return; this.resume(); const t=this.now();
+    const o=this.ctx.createOscillator(),g=this.ctx.createGain();
+    o.type="sine"; o.frequency.setValueAtTime(90,t); o.frequency.exponentialRampToValueAtTime(25,t+.9);
+    g.gain.setValueAtTime(.8,t); g.gain.exponentialRampToValueAtTime(.001,t+1);
+    o.connect(g);g.connect(this.master); o.start(t); o.stop(t+1.1);
+    this.metal();
+  }
+};
+
+/* ==================================================================
+   模拟状态
+   ================================================================== */
+const S = {
+  power:false, apu:false, avionics:false, extPower:false,
+  gen1:false, gen2:false,
+  eng1:{on:false,n1:0,egt:0,fire:false,fail:false},
+  eng2:{on:false,n1:0,egt:0,fire:false,fail:false},
+  throttle:[0,0], fuel:9200, fuelLeak:false,
+  hydA:true, hydB:true,
+  flaps:0, gear:"UP", spoiler:"RET", trim:0,
+  ap:false, hdg:360, altSet:35000, vs:0,
+  spd:0, alt:0, pitch:0, roll:0, heading:360,
+  light:{nav:false,strobe:false,landing:false,taxi:false,beacon:false},
+  antiIce:false, pressurize:true, cabinAlt:0, decompress:false,
+  transponder:"2000", radio:"118.00",
+  faults:[], crash:false, crashedReason:"",
+  fireTimer:0, t:0, stall:false, overspeed:false, onGround:true,
+  hIssues:[]
+};
+
+const $=id=>document.getElementById(id);
+const term=$("term");
+
+function ts(){
+  const d=new Date();
+  return d.toTimeString().slice(0,8);
+}
+function log(msg,level="INFO"){
+  const div=document.createElement("div"); div.className="line "+level;
+  const t=document.createElement("span"); t.className="ts"; t.textContent=ts();
+  const tag=document.createElement("span"); tag.className="tag t-"+level; tag.textContent=level;
+  const body=document.createElement("span"); body.textContent=msg;
+  div.appendChild(t); div.appendChild(tag); div.appendChild(body);
+  term.appendChild(div);
+  while(term.children.length>400) term.removeChild(term.firstChild);
+  term.scrollTop=term.scrollHeight;
+}
+function echo(cmd){ const div=document.createElement("div"); div.className="line ECHO";
+  div.innerHTML=`<span class="ts">${ts()}</span><span class="tag">▶</span> <span>&gt; ${cmd.replace(/</g,"&lt;")}</span>`;
+  term.appendChild(div); term.scrollTop=term.scrollHeight; }
+
+/* 小工具 */
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function hasEng(which){ return which==="1"?S.eng1:S.eng2; }
+
+/* ==================================================================
+   指令表：alias 数组 → 处理函数
+   ================================================================== */
+const CMDS = [];
+function cmd(aliases, desc, fn, group="系统", danger=false){
+  CMDS.push({aliases, desc, fn, group, danger});
+}
+
+/* ---- 电源 / 电气 ---- */
+cmd(["POWER ON","BATTERY ON","电瓶"], "接通飞机电瓶电源", c=>{
+  if(!S.power){ S.power=true; AU.init(); AU.resume(); log("电瓶电源接通 · 主总线供电正常","OK"); AU.chime(); }
+  else log("电源已处于接通状态","WARN");
+},"电源");
+cmd(["POWER OFF","BATTERY OFF"], "断开电瓶电源", c=>{
+  S.power=false; S.apu=false; S.avionics=false; stopEnginesAll();
+  log("电瓶断开 · 全机断电","WARN"); AU.stopAllAlarms(); AU.stopEngine();
+},"电源");
+cmd(["EXTERNAL POWER ON","EXT PWR"], "接通地面外部电源", c=>{
+  if(S.onGround){ S.extPower=true; S.power=true; AU.init(); log("外部地面电源接入 · 电压 115V / 400Hz","OK"); }
+  else log("飞机不在地面，无法连接外部电源","ERR");
+},"电源");
+cmd(["APU START","APU 启动"], "启动 APU 辅助动力装置", c=>{
+  if(!S.power){ err("未接通电源，无法启动 APU"); return; }
+  if(S.apu){ log("APU 已在运转","WARN"); return; }
+  S.apu=true; log("APU 启动中 … 转速 0→99%","SYS"); AU.static();
+  setTimeout(()=>log("APU 达到额定转速 · 引气 / 电源可用","OK"),1600);
+},"电源");
+cmd(["APU STOP"], "关闭 APU", c=>{ S.apu=false; log("APU 停车","WARN"); },"电源");
+cmd(["GEN1 ON","GEN2 ON"], "接通 1/2 号发电机", c=>{
+  const n=c.endsWith("1")?1:2;
+  if(!S.power){ err("无电源"); return; }
+  n===1?(S.gen1=true):(S.gen2=true); log(`${n} 号发电机接通 · 交流母线正常`,"OK"); AU.click();
+},"电源");
+cmd(["GEN1 OFF","GEN2 OFF"], "断开 1/2 号发电机", c=>{
+  const n=c.endsWith("1")?1:2; n===1?(S.gen1=false):(S.gen2=false);
+  log(`${n} 号发电机断开`,"WARN");
+},"电源");
+cmd(["AVIONICS ON","航电"], "接通航电设备", c=>{
+  if(!S.power){ err("无电源，航电无法加电"); return; }
+  S.avionics=true; log("航电系统加电 · EFIS / FMC / 通信导航自检通过","OK"); AU.chime();
+},"电源");
+
+/* ---- 灯光 ---- */
+const LIGHTMAP=[["NAV","航行灯"],["STROBE","频闪灯"],["LANDING","着陆灯"],["TAXI","滑行灯"],["BEACON","防撞灯"]];
+LIGHTMAP.forEach(([k,zh])=>{
+  cmd([`${k} ON`],`接通${zh}`,c=>{ S.light[k.toLowerCase()]=true; log(`${zh}已点亮`,"OK"); AU.click(); },"灯光");
+  cmd([`${k} OFF`],`关闭${zh}`,c=>{ S.light[k.toLowerCase()]=false; log(`${zh}已关闭`,"WARN"); },"灯光");
+});
+
+/* ---- 引擎 / 燃油 ---- */
+cmd(["FUEL PUMP MAIN ON","FUEL PUMP ON","燃油泵"], "接通主燃油泵", c=>{
+  if(S.fuel<=0){ err("油箱已空，燃油泵无油可泵"); return; }
+  log("主燃油泵运转 · 供油压力 30 psi","OK"); AU.click();
+},"引擎");
+cmd(["ENG1 START","ENG2 START","点火 1","点火 2"], "启动 1/2 号发动机", c=>{
+  const n=/2/.test(c)?2:1, e=hasEng(n);
+  if(!S.power){ err("无电源，无法起动发动机"); return; }
+  if(!S.apu && !S.extPower){ log("需 APU 引气或外部电源供气起动","WARN"); }
+  if(e.fail){ err(`${n} 号发动机已损坏失效，无法重新起动`); return; }
+  if(e.on){ log(`${n} 号发动机已在运转`,"WARN"); return; }
+  if(S.fuel<=0){ err("燃油耗尽，点火失败"); return; }
+  e.on=true; e.n1=22; AU.startEngine();
+  log(`${n} 号发动机起动 · 点火成功 · N1 上升中`,"OK"); AU.static();
+  setTimeout(()=>{ e.n1=58; log(`${n} 号发动机稳定在慢车 N1≈58%`,"SYS"); },1800);
+},"引擎");
+cmd(["ENG1 FUEL VALVE OPEN","ENG2 FUEL VALVE OPEN"], "打开发动机燃油关断阀", c=>{
+  const n=/2/.test(c)?2:1, e=hasEng(n);
+  if(!e.on){ err(`${n} 号发动机未运转，阀无意义`); return; }
+  log(`${n} 号燃油关断阀打开 · 供油恢复`,"OK"); AU.click();
+},"引擎");
+cmd(["THROTTLE1","THROTTLE 1","油门1"], "设置 1 号油门 0-100", c=>setThrottle(1,c));
+cmd(["THROTTLE2","THROTTLE 2","油门2"], "设置 2 号油门 0-100", c=>setThrottle(2,c));
+function setThrottle(n,c){
+  const e=hasEng(n);
+  const m=c.match(/(\d{1,3})/); let v=m?clamp(+m[0],0,100):null;
+  if(v===null){ err(`用法: THROTTLE ${n} <0-100>`); return; }
+  if(!e.on){ err(`${n} 号发动机未点火，推油门无效`); AU.beep(220,.2,"square",.2); return; }
+  if(e.fail){ err(`${n} 号发动机失效，油门无响应`); return; }
+  S.throttle[n-1]=v; e.n1=clamp(v*0.92+10,0,100);
+  log(`${n} 号油门设定 ${v}% · N1=${e.n1.toFixed(0)}%`,"SYS"); AU.click();
+}
+cmd(["REVERSER1 ON","REVERSER2 ON","反推"], "开启反推（仅地面）", c=>{
+  if(!S.onGround){ err("反推只能在地面使用"); return; }
+  if(!S.eng1.on&&!S.eng2.on){ err("发动机未运转"); return; }
+  log("反推放出 · 引擎反桨工作 · 减速中","WARN"); AU.metal();
+},"引擎");
+cmd(["FUEL DUMP","放油"], "空中紧急放油", c=>{
+  if(S.alt<10000){ err("高度过低，禁止放油"); return; }
+  S.fuel=Math.max(0,S.fuel-3000); log("燃油应急投放中 … 剩余燃油已减少 3000 kg","WARN"); AU.hissStop();
+},"引擎",true);
+cmd(["FUEL CHECK","燃油检查"], "检查燃油存量与状态", c=>{
+  log(`剩余燃油 ${S.fuel.toFixed(0)} kg · ${S.fuelLeak?"存在泄漏!":"供油正常"}`,"INFO");
+},"引擎");
+
+/* ---- 飞行操纵 ---- */
+cmd(["FLAPS 0","FLAPS 1","FLAPS 5","FLAPS 15","FLAPS 25","FLAPS 30"], "放下/收上襟翼", c=>{
+  const v=+c.match(/\d+/)[0];
+  if(v>0 && S.spd>180){ err(`襟翼 ${v} 超速放出! 空速 ${S.spd}kt 超限，结构受损风险`); AU.metal(); return; }
+  S.flaps=v; log(`襟翼设定 ${v} 单位`,"OK"); AU.metal();
+},"操纵");
+cmd(["GEAR DOWN","起落架放下"], "放下起落架", c=>{
+  if(!S.hydA&&!S.hydB){ err("双液压系统失效，起落架无法正常放下"); return; }
+  if(S.spd>220){ err(`起落架超速放下! 空速 ${S.spd}kt`); AU.metal(); return; }
+  S.gear="DOWN"; log("起落架放下并锁定 · 绿灯确认","OK"); AU.metal();
+},"操纵");
+cmd(["GEAR UP","起落架收上"], "收上起落架", c=>{
+  S.gear="UP"; log("起落架收上","OK"); AU.metal();
+},"操纵");
+cmd(["SPOILERS ARM","SPOILERS RET","减速板"], "减速板预位/收回", c=>{
+  S.spoiler=/ARM/.test(c)?"ARM":"RET"; log(`减速板 ${S.spoiler==="ARM"?"预位":"收回"}`,"SYS"); AU.click();
+},"操纵");
+cmd(["TRIM NOSE UP","TRIM NOSE DOWN","配平"], "水平安定面配平", c=>{
+  const d=/UP/.test(c)?1:-1; S.trim=clamp(S.trim+d*0.5,-10,10);
+  log(`配平调整 · 安定面 ${S.trim.toFixed(1)}°`,"SYS"); AU.click();
+},"操纵");
+
+/* ---- 自动驾驶 / 导航 ---- */
+cmd(["AP ON","AUTOPILOT ON","自动驾驶接通"], "接通自动驾驶", c=>{
+  if(!S.avionics){ err("航电未加电，AP 不可用"); return; }
+  S.ap=true; log("自动驾驶接通 · 高度/航向/速度通道已衔接","OK"); AU.chime();
+},"导航");
+cmd(["AP OFF","AUTOPILOT OFF","自动驾驶断开"], "断开自动驾驶", c=>{
+  S.ap=false; log("自动驾驶断开 · 人工操纵","WARN"); AU.beep(440,.25,"square",.2);
+},"导航");
+cmd(["AP HDG","HEADING SET","航向设定"], "AP 设定航向", c=>{
+  const m=c.match(/(\d{1,3})/); if(!m){err("用法: AP HDG <0-359>");return;}
+  S.hdg=clamp(+m[0],0,359); log(`AP 目标航向 ${S.hdg}°`,"SYS");
+},"导航");
+cmd(["AP ALT","ALT SET","高度设定"], "AP 设定目标高度", c=>{
+  const m=c.match(/(\d+)/); if(!m){err("用法: AP ALT <ft>");return;}
+  S.altSet=+m[0]; log(`AP 目标高度 ${S.altSet} ft`,"SYS");
+},"导航");
+cmd(["AP VS","垂直速度"], "设定垂直速度 fpm", c=>{
+  const m=c.match(/(-?\d+)/); if(!m){err("用法: AP VS <±fpm>");return;}
+  S.vs=clamp(+m[0],-4000,4000); log(`垂直速度设定 ${S.vs} fpm`,"SYS");
+},"导航");
+cmd(["RADIO TUNE","无线电"], "调谐通信频率", c=>{
+  const m=c.match(/(\d{3}\.\d{2})/); if(!m){err("用法: RADIO TUNE <频率> 例 118.00");return;}
+  S.radio=m[1]; log(`通信频率调谐至 ${S.radio} MHz`,"SYS"); AU.static();
+},"导航");
+cmd(["TRANSPONDER","应答机"], "设定应答机编码", c=>{
+  const m=c.match(/(\d{4})/); if(!m){err("用法: TRANSPONDER <4位编码>");return;}
+  S.transponder=m[1]; log(`应答机编码 ${S.transponder}`,"SYS");
+},"导航");
+cmd(["CALL ATC","联系塔台"], "呼叫空管", c=>{
+  AU.static(); log(`[${S.radio}] 呼叫地面管制 … 等待应答 …`,"INFO");
+  setTimeout(()=>{ log("ATC: 收到，CSN-2047，按许可执行。","INFO"); AU.static(); },1400);
+},"导航");
+cmd(["MAYDAY","紧急呼叫"], "发出 MAYDAY 紧急呼叫", c=>{
+  AU.static(); log("⚠ MAYDAY MAYDAY MAYDAY · CSN-2047 宣告紧急状态","ERR");
+  setTimeout(()=>log("ATC: 收到紧急呼叫，已优先调度，报告意图。","ERR"),1500);
+},"导航",true);
+
+/* ---- 系统 / 环境 ---- */
+cmd(["HYD PUMP A ON","HYD PUMP B ON","液压泵"], "接通液压泵", c=>{
+  const a=/A/.test(c); if(a){S.hydA=true;}else{S.hydB=true;}
+  log(`${a?"A":"B"} 液压泵接通 · 压力正常`,"OK"); AU.click();
+},"系统");
+cmd(["ANTIICE ON","防冰"], "接通防冰系统", c=>{ S.antiIce=true; log("机翼 / 发动机防冰接通","OK"); },"系统");
+cmd(["ANTIICE OFF"], "关闭防冰", c=>{ S.antiIce=false; log("防冰关闭","WARN"); },"系统");
+cmd(["PRESSURIZATION AUTO","增压"], "座舱增压自动", c=>{
+  S.pressurize=true; S.decompress=false; AU.windOff();
+  log("座舱增压自动模式 · 压差正常","OK");
+},"系统");
+cmd(["OXYGEN ON","吸氧"], "启用氧气面罩", c=>{ log("乘客/机组氧气面罩供氧中 … 可用约 12 分钟","WARN"); AU.beep(600,.1,"sine",.12); },"系统");
+
+/* ---- 检查 / 帮助 ---- */
+cmd(["STATUS","状态","系统状态"], "输出全机状态简报", c=>{
+  log(`--- 状态简报 ---`,"SYS");
+  log(`动力: ${S.eng1.on?"左发运转":"左发停车"} / ${S.eng2.on?"右发运转":"右发停车"} · APU ${S.apu?"运转":"停"}`);
+  log(`飞行: 高度 ${S.alt.toFixed(0)}ft · 空速 ${S.spd.toFixed(0)}kt · 航向 ${S.heading}°`);
+  log(`燃油 ${S.fuel.toFixed(0)}kg · 液压A ${S.hydA?"正常":"失效"} · 液压B ${S.hydB?"正常":"失效"}`);
+  log(`故障: ${S.faults.length?S.faults.join("、"):"无"}`);
+},"检查");
+cmd(["CHECKLIST","检查单"], "执行起飞前检查单", c=>{
+  const items=[
+    ["电源","S.power"],["航电","S.avionics"],["燃油泵","S.fuel>0"],
+    ["襟翼","S.flaps>=5"],["起落架","S.gear==='DOWN'||S.onGround"],
+    ["防撞灯","S.light.beacon"],["应答机","S.transponder"]
+  ];
+  items.forEach(([zh,cond],i)=>{
+    setTimeout(()=>{ const ok=eval(cond); log(`检查 ${zh.padEnd(6)} … ${ok?"通过 ✓":"未通过 ✗"}`,ok?"OK":"WARN"); },i*250);
+  });
+},"检查");
+cmd(["ENGINE CHECK","发动机检查"], "发动机参数检查", c=>{
+  [1,2].forEach(n=>{ const e=hasEng(n);
+    log(`${n} 发: N1 ${e.n1.toFixed(0)}% · EGT ${e.egt}°C · ${e.fail?"失效":e.fire?"火警":"正常"}`,"INFO");
+  });
+},"检查");
+cmd(["HELP","COMMANDS","帮助","指令"], "显示全部可用指令", c=>{
+  const g={}; CMDS.forEach(x=>{(g[x.group]=g[x.group]||[]).push(x);});
+  Object.keys(g).forEach(k=>{
+    log(`【${k}】`,"SYS");
+    g[k].forEach(x=>log(`  ${x.aliases[0].padEnd(28)} — ${x.desc}`,"INFO"));
+  });
+},"检查");
+
+/* ---- 应急 / 事故灾难注入 ---- */
+cmd(["FAULT ENG1 FIRE","FAULT ENG2 FIRE","发动机火警"], "注入发动机火警", c=>{
+  const n=/2/.test(c)?2:1, e=hasEng(n);
+  if(!e.on){ err(`${n} 号发动机未运转，无火警来源`); return; }
+  e.fire=true; S.faults.push(`${n}发火警`);
+  log(`🚨 ${n} 号发动机火警! 火警灯亮 · 冒烟 · 温度急升`,"ERR");
+  AU.startAlarm("fire","fire"); AU.hissStop();
+},"事故灾难",true);
+cmd(["FIRE EXT ENG1","FIRE EXT ENG2","灭火"], "释放发动机灭火瓶", c=>{
+  const n=/2/.test(c)?2:1, e=hasEng(n);
+  if(!e.fire){ log("该发动机无火警，灭火瓶无需释放","WARN"); return; }
+  e.fire=false; AU.stopAlarm("fire"); AU.hissStop();
+  log(`🧯 ${n} 号灭火瓶释放 · 火警熄灭 · 检查无复燃`,"OK");
+  S.faults=S.faults.filter(f=>!f.startsWith(`${n}发`));
+},"事故灾难",true);
+cmd(["FAULT ENG1 FAIL","FAULT ENG2 FAIL","发动机停车"], "注入发动机失效/停车", c=>{
+  const n=/2/.test(c)?2:1, e=hasEng(n);
+  e.on=false; e.fail=true; e.n1=0; e.fire=false;
+  S.faults.push(`${n}发失效`); AU.stopEngine();
+  log(`💥 ${n} 号发动机熄火失效! N1 跌至 0 · 推力丧失`,"ERR"); AU.metal(); AU.explosion(false);
+},"事故灾难",true);
+cmd(["FAULT BOTH ENG FAIL","双发停车"], "双发同时失效", c=>{
+  [1,2].forEach(n=>{const e=hasEng(n); e.on=false;e.fail=true;e.n1=0;});
+  S.faults.push("双发失效"); AU.stopEngine(); AU.stopAllAlarms();
+  log("☠ 双发全部失效! 飞机进入无动力滑翔状态","CRASH"); AU.explosion();
+},"事故灾难",true);
+cmd(["FAULT HYDRAULIC A","FAULT HYDRAULIC B","FAULT HYDRAULIC ALL","液压爆裂"], "注入液压系统爆裂", c=>{
+  const all=/ALL/.test(c);
+  if(all){ S.hydA=S.hydB=false; S.faults.push("双液压失效"); }
+  else if(/A/.test(c)){ S.hydA=false; S.faults.push("液压A失效"); }
+  else { S.hydB=false; S.faults.push("液压B失效"); }
+  log("🔧 液压管路爆裂! 液压油喷射 · 压力丢失","ERR"); AU.hissStop(); AU.metal();
+},"事故灾难",true);
+cmd(["FAULT BIRD STRIKE","鸟击"], "注入鸟击事件", c=>{
+  S.faults.push("鸟击"); AU.metal();
+  log("🦅 迎面鸟击! 风挡 / 发动机受损 · 需检查空速管与引擎","ERR");
+  if(Math.random()>.5){ S.eng1.n1*=0.85; log("左发受鸟击影响，推力下降","WARN"); }
+},"事故灾难",true);
+cmd(["FAULT LIGHTNING","雷击"], "注入雷击事件", c=>{
+  S.faults.push("雷击"); AU.static(); AU.explosion(false);
+  log("⚡ 雷击机身! 电气瞬态 · 部分航电复位 · 注意仪表指示","ERR");
+  if(!S.avionics) log("航电在雷击后掉电","ERR");
+},"事故灾难",true);
+cmd(["FAULT FUEL LEAK","燃油泄漏"], "注入燃油泄漏", c=>{
+  S.fuelLeak=true; S.faults.push("燃油泄漏");
+  log("🛢 燃油管路泄漏! 燃油存量持续下降","ERR"); AU.hissStop();
+},"事故灾难",true);
+cmd(["FAULT DECOMPRESSION","客舱失压"], "注入客舱失压", c=>{
+  S.decompress=true; S.pressurize=false; S.faults.push("客舱失压");
+  log("🌀 客舱失压! 高度警报响起 · 氧气面罩掉落 · 需紧急下降","CRASH");
+  AU.startAlarm("master","master"); AU.windOn();
+},"事故灾难",true);
+cmd(["FAULT GEAR FAIL","起落架故障"], "注入起落架放不出", c=>{
+  S.faults.push("起落架故障"); log("🛞 起落架故障 · 放下指示灯未亮 · 可能需要迫降","ERR"); AU.metal();
+},"事故灾难",true);
+cmd(["FAULT TIRE BLOW","轮胎爆破"], "起飞/着陆轮胎爆破", c=>{
+  S.faults.push("轮胎爆破"); AU.explosion(false); AU.metal();
+  log("💥 主起落架轮胎爆破! 机身偏摆 · 减速板 / 反推介入","ERR");
+},"事故灾难",true);
+cmd(["FAULT ELEVATOR FAIL","舵面卡阻"], "注入升降舵/方向舵卡阻", c=>{
+  S.faults.push("操纵面卡阻"); AU.metal();
+  log("🚧 升降舵卡阻! 俯仰操纵受限 · 配平辅助控制","ERR");
+},"事故灾难",true);
+cmd(["FAULT WING DAMAGE","机翼结构损伤"], "注入机翼结构损伤", c=>{
+  S.faults.push("机翼损伤"); AU.metal(); AU.explosion(false);
+  log("🩹 机翼结构损伤! 气动力特性改变 · 禁止大过载机动","CRASH");
+},"事故灾难",true);
+cmd(["EMERGENCY DESCENT","紧急下降"], "执行紧急下降程序", c=>{
+  if(!S.decompress){ log("当前无失压，无需紧急下降","WARN"); return; }
+  S.vs=-3000; S.spd=300;
+  log("⬇ 开始紧急下降 · 襟翼/减速板放出 · 尽快下降至安全高度","WARN"); AU.metal();
+},"事故灾难");
+cmd(["EVACUATION","紧急撤离"], "地面紧急撤离", c=>{
+  if(!S.onGround){ err("飞机未停稳/不在地面，不能撤离"); return; }
+  log("🆘 下达紧急撤离指令 · 滑梯放出 · 客舱疏散中 …","CRASH");
+},"事故灾难",true);
+cmd(["ABORT TAKEOFF","中断起飞"], "中断起飞", c=>{
+  if(!S.onGround){ err("已离地，无法中断起飞"); return; }
+  log("🛑 中断起飞! 反推 / 刹车 / 减速板全力工作","WARN"); AU.metal();
+},"操纵");
+cmd(["GO AROUND","复飞"], "执行复飞", c=>{
+  S.pitch=5; S.vs=1500; log("🛫 复飞! 加油门 · 爬升 · 襟翼按程序收上","OK"); AU.chime();
+},"操纵");
+
+/* 错误输出 */
+function err(m){ log(m,"ERR"); AU.beep(200,.18,"square",.18); }
+function stopEnginesAll(){ S.eng1.on=S.eng2.on=false; S.eng1.n1=S.eng2.n1=0; AU.stopEngine(); }
+
+/* ==================================================================
+   命令解析与分发
+   ================================================================== */
+function execute(raw){
+  AU.init(); AU.resume();
+  const c=raw.trim(); if(!c) return;
+  echo(c);
+  const up=c.toUpperCase();
+  // 精确匹配别名（含参数指令以别名前缀匹配）
+  let hit=null;
+  for(const x of CMDS){
+    if(x.aliases.some(a=>up===a || up.startsWith(a+" ") || up.startsWith(a.replace(/\s+/g,"")))){ hit=x; break; }
+  }
+  if(!hit){
+    // 宽松：按首词匹配 THROTTLE1 20 这类
+    const head=up.split(/\s+/)[0];
+    for(const x of CMDS){ if(x.aliases.some(a=>a.split(/\s+/)[0]===head)){hit=x;break;} }
+  }
+  if(!hit){ err(`未知指令: "${c}" — 输入 HELP 查看指令表`); return; }
+  try{ hit.fn(up); }catch(e){ err(`指令执行异常: ${e.message}`); }
+  refresh();
+}
+
+/* ==================================================================
+   仿真主循环
+   ================================================================== */
+let simTimer=null;
+function tick(){
+  if(S.crash) return;
+  S.t++;
+  // 燃油消耗
+  const n1avg=(S.eng1.n1+S.eng2.n1)/2;
+  if(S.eng1.on||S.eng2.on) S.fuel=Math.max(0,S.fuel-(n1avg/100)*14);
+  if(S.fuelLeak) S.fuel=Math.max(0,S.fuel-6);
+  if(S.fuel<=0 && (S.eng1.on||S.eng2.on)){
+    log("🛢 燃油耗尽! 发动机供油中断","CRASH");
+    [1,2].forEach(n=>{const e=hasEng(n); if(e.on){e.on=false;e.n1=0;}});
+    AU.stopEngine(); AU.stopAllAlarms();
+    S.faults.push("燃油耗尽");
+  }
+  // 引擎 EGT / 火警蔓延
+  [1,2].forEach(n=>{ const e=hasEng(n);
+    e.egt=e.on?Math.round(420+e.n1*3.2+(e.fire?180:0)):"--";
+    if(e.fire){ S.fireTimer++;
+      if(S.fireTimer>25){ log(`🔥 ${n} 发火势蔓延! 发动机结构失效`,"CRASH"); e.fire=false; e.fail=true; e.on=false; e.n1=0; AU.explosion(); }
+    }
+  });
+  // 性能简化模型
+  const thrust=S.throttle.reduce((a,b)=>a+b,0)/2;
+  if(S.eng1.on||S.eng2.on){
+    S.spd=clamp(S.spd+thrust*0.12-(S.flaps>0?1.2:0)-(S.spd>160?0.3:0),0,380);
+  } else {
+    S.spd=clamp(S.spd-1.5,0,380);
+  }
+  // 高度由 VS / 推力决定
+  let vs=0;
+  if(S.ap){ vs=S.vs; if(S.alt<S.altSet) vs=Math.max(vs,1200); else if(S.alt>S.altSet) vs=Math.min(vs,-800); }
+  else { vs=S.vs; }
+  if(!S.eng1.on&&!S.eng2.on) vs=Math.min(vs,-900); // 双发下坠
+  S.alt=Math.max(0,S.alt+vs/60);
+  if(S.onGround && S.spd>140 && S.alt<50) S.onGround=false;
+  if(S.alt<=0 && !S.onGround){ S.alt=0; groundImpact(); }
+  // 失速 / 超速判定
+  S.stall = S.spd<110 && S.alt>500;
+  S.overspeed = S.spd>340;
+  if(S.stall && !AU.alarmNodes.stall){ AU.startAlarm("stall","stall"); log("⚠ 失速警告! 空速过低 · 推杆增速","WARN"); }
+  if(!S.stall) AU.stopAlarm("stall");
+  if(S.overspeed) log(`⚠ 超速! 空速 ${S.spd.toFixed(0)}kt 超过结构限制`,"WARN");
+  // 客舱高度
+  S.cabinAlt = S.decompress? S.alt : Math.min(S.alt,8000);
+  // 引擎音效跟随
+  AU.setEngine(S.eng1.n1,S.eng2.n1, S.eng1.on||S.eng2.on);
+  // 灾难链：失压持续高高度
+  if(S.decompress && S.alt>14000 && S.altSet>14000){
+    if(S.t%15===0) log("🌀 未及时下降 · 高空缺氧状态持续 …","ERR");
+  }
+  refresh();
+}
+
+function groundImpact(){
+  if(S.gear==="DOWN" && S.spd<160 && Math.abs(S.pitch)<4){
+    log("🛬 主轮接地 · 跑道减速中 …","OK"); AU.impact();
+    S.onGround=true; S.alt=0; S.vs=0;
+  } else {
+    let reason="硬着陆/迫降冲击";
+    if(S.gear!=="DOWN") reason="起落架未放下，机腹迫降";
+    else if(S.spd>=160) reason=`着陆速度过大(${S.spd.toFixed(0)}kt)`;
+    crash("机身在地面冲击中解体。原因: "+reason);
+  }
+}
+
+function crash(reason){
+  if(S.crash) return; S.crash=true;
+  S.crashedReason=reason;
+  AU.stopAllAlarms(); AU.windOff();
+  AU.explosion(true); AU.impact();
+  log("☠ "+reason,"CRASH");
+  $("crashReason").textContent=reason+" 事故记录已写入黑匣子。";
+  setTimeout(()=>$("crashScreen").classList.add("show"),900);
+}
+
+/* ==================================================================
+   仪表 / 警告灯刷新
+   ================================================================== */
+function cls(id,txt,cls){ $(id).textContent=txt; $(id).className="val"+(cls?" "+cls:""); }
+function refresh(){
+  cls("g-alt",S.alt.toFixed(0), S.alt<2000?"crit":"");
+  cls("g-spd",S.spd.toFixed(0), S.stall?"crit":S.overspeed?"warn":"");
+  cls("g-hdg",String(Math.round(S.heading)).padStart(3,"0"));
+  cls("g-pitch",S.pitch.toFixed(0));
+  cls("g-roll",S.roll.toFixed(0));
+  cls("g-n1",`${S.eng1.n1.toFixed(0)} / ${S.eng2.n1.toFixed(0)}`);
+  cls("g-egt1",S.eng1.egt, S.eng1.fire?"crit":"");
+  cls("g-egt2",S.eng2.egt, S.eng2.fire?"crit":"");
+  cls("g-fuel",S.fuel.toFixed(0), S.fuel<1500?"crit":"");
+  cls("g-hyda",S.hydA?"3000":"0", S.hydA?"":"crit");
+  cls("g-hydb",S.hydB?"3000":"0", S.hydB?"":"crit");
+  cls("g-cab",S.cabinAlt.toFixed(0), S.cabinAlt>10000?"crit":"");
+  cls("g-gear",S.gear, S.gear==="DOWN"?"":"warn");
+  cls("g-flap",S.flaps);
+  // 灯
+  $("lamp-power").className="lamp "+(S.power?"on-green":"");
+  $("lamp-ap").className="lamp "+(S.ap?"on-green":"");
+  const warn=S.faults.length>0||S.stall||S.decompress;
+  $("lamp-warn").className="lamp "+(warn?"on-red":"");
+  // 警告 chips
+  const wg=$("warngroup"); wg.innerHTML="";
+  const chips=[];
+  if(S.eng1.fire)chips.push(["red","1发火警"]);
+  if(S.eng2.fire)chips.push(["red","2发火警"]);
+  if(S.eng1.fail)chips.push(["red","1发失效"]);
+  if(S.eng2.fail)chips.push(["red","2发失效"]);
+  if(S.decompress)chips.push(["red","客舱失压"]);
+  if(!S.hydA)chips.push(["amber","液压A失效"]);
+  if(!S.hydB)chips.push(["amber","液压B失效"]);
+  if(S.stall)chips.push(["red","失速"]);
+  if(S.overspeed)chips.push(["amber","超速"]);
+  if(S.fuel<1500)chips.push(["amber","燃油低"]);
+  S.faults.forEach(f=>{ if(!chips.some(c=>c[1]===f)) chips.push(["amber",f]); });
+  if(!chips.length) chips.push(["green","系统正常"]);
+  chips.forEach(([cl,t])=>{ const s=document.createElement("span"); s.className="chip "+cl; s.textContent=t; wg.appendChild(s); });
+}
+
+/* ==================================================================
+   快捷命令按钮
+   ================================================================== */
+function buildPads(){
+  const pad=$("pads"); const g={};
+  CMDS.forEach(x=>{(g[x.group]=g[x.group]||[]).push(x);});
+  Object.keys(g).forEach(k=>{
+    const gr=document.createElement("div"); gr.className="cmdgroup";
+    const h=document.createElement("h4"); h.textContent=k; gr.appendChild(h);
+    const bt=document.createElement("div"); bt.className="cmdbtns";
+    g[k].forEach(x=>{
+      const b=document.createElement("button");
+      b.textContent=x.aliases[0].replace(/^(FAULT|FIRE EXT|AP|ENG|THROTTLE)\s*/,"");
+      if(x.danger) b.classList.add("bad");
+      b.onclick=()=>execute(x.aliases[0]);
+      bt.appendChild(b);
+    });
+    gr.appendChild(bt); pad.appendChild(gr);
+  });
+}
+
+/* ==================================================================
+   输入绑定 / 时钟 / 复位
+   ================================================================== */
+$("send").onclick=()=>{ execute($("cmd").value); $("cmd").value=""; };
+$("cmd").addEventListener("keydown",e=>{ if(e.key==="Enter"){ execute($("cmd").value); $("cmd").value=""; } });
+$("reset").onclick=resetSim;
+
+function resetSim(){
+  location.reload();
+}
+window.resetSim=resetSim;
+
+setInterval(()=>{ $("clock").textContent=ts(); },1000);
+
+/* 启动引导 */
+buildPads();
+log("AV-88 飞行模拟器控制台已加载 · 固件 v3.7","SYS");
+log("输入 POWER ON 接通电源，APU START 起动辅助动力，再 ENG1 START / ENG2 START 点火","INFO");
+log("输入 HELP 查看全部指令；右侧面板可点击快捷执行；【事故灾难】分组可注入各类故障与灾难场景","INFO");
+refresh();
+simTimer=setInterval(tick,1000);
+</script>
+</body>
+</html>
